@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>RecommendAI</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --border: #30363d;
+    --text: #c9d1d9; --muted: #8b949e; --accent: #a371f7; --accent2: #3fb950;
+    --danger: #f85149; --warn: #d29922;
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+         background: var(--bg); color: var(--text); }
+  header { padding: 16px 24px; border-bottom: 1px solid var(--border); display:flex; align-items:center; justify-content:space-between; }
+  header h1 { font-size: 18px; margin:0; }
+  header h1 span { color: var(--accent); }
+  .layout { display:flex; height: calc(100vh - 57px); }
+  nav { width: 210px; border-right: 1px solid var(--border); padding: 16px 8px; overflow-y:auto; }
+  nav button { display:block; width:100%; text-align:left; padding:10px 12px; margin-bottom:4px;
+               background:none; border:none; color: var(--muted); border-radius:6px; cursor:pointer; font-size:14px; }
+  nav button:hover { background: var(--panel); color: var(--text); }
+  nav button.active { background: #2d1f47; color: var(--accent); font-weight:600; }
+  main { flex:1; padding: 24px; overflow-y:auto; }
+  .panel { display:none; max-width: 1000px; }
+  .panel.active { display:block; }
+  h2 { margin-top:0; font-size: 20px; }
+  label { display:block; font-size:13px; color: var(--muted); margin: 12px 0 4px; }
+  input, select, textarea { width:100%; padding:10px; background:var(--panel); border:1px solid var(--border);
+    border-radius:6px; color:var(--text); font-family: "SF Mono", Monaco, monospace; font-size:13px; }
+  button.btn { background: var(--accent); color:#fff; border:none; padding:10px 18px; border-radius:6px;
+    font-weight:600; cursor:pointer; margin-top:14px; font-size:14px; }
+  button.btn:hover { opacity:0.9; }
+  button.btn.secondary { background: var(--panel); color: var(--text); border:1px solid var(--border); }
+  .output { margin-top:20px; background: var(--panel); border:1px solid var(--border); border-radius:8px;
+    padding:16px; white-space:pre-wrap; font-family:"SF Mono", Monaco, monospace; font-size:13px; line-height:1.6; }
+  .row { display:flex; gap:12px; }
+  .row > div { flex:1; }
+  .card { background: var(--panel); border:1px solid var(--border); border-radius:8px; padding:14px; margin-bottom:10px; }
+  .card h3 { margin:0 0 6px; font-size:15px; }
+  .card .meta { color: var(--muted); font-size:12px; }
+  .card .explanation { color: var(--accent); font-size:12px; margin-top:6px; font-style: italic; }
+  .badge { display:inline-block; background:#2d1f47; color:var(--accent); padding:2px 8px; border-radius:10px; font-size:11px; margin-right:6px; }
+  .stat-grid { display:flex; gap:16px; margin: 16px 0; flex-wrap: wrap; }
+  .stat-box { background: var(--panel); border:1px solid var(--border); border-radius:8px; padding:16px; flex:1; min-width:140px; }
+  .stat-box .value { font-size:24px; font-weight:700; color: var(--accent); }
+  .stat-box .label { font-size:12px; color: var(--muted); margin-top:4px; }
+  .loading { color: var(--warn); }
+  .error { color: var(--danger); }
+  .ok { color: var(--accent2); }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Recommend<span>AI</span> &mdash; Local Recommendation Platform</h1>
+  <div style="color:var(--muted); font-size:12px;">100% local &middot; scikit-learn + MLflow + Redis + Kafka</div>
+</header>
+
+<div class="layout">
+  <nav>
+    <button data-panel="data" class="active">📊 Data & Seeding</button>
+    <button data-panel="train">🧠 Train Models</button>
+    <button data-panel="recommend">✨ Get Recommendations</button>
+    <button data-panel="interact">👆 Log Interaction</button>
+    <button data-panel="abtest">🧪 A/B Test Results</button>
+    <button data-panel="monitor">📈 Model Monitoring</button>
+  </nav>
+
+  <main>
+    <!-- DATA -->
+    <section class="panel active" id="panel-data">
+      <h2>Data & Seeding</h2>
+      <p style="color:var(--muted); font-size:13px;">Generate a synthetic dataset with realistic latent structure (users/items have hidden taste vectors, ratings derived from their similarity) so the ML models have genuine signal to learn from.</p>
+      <button class="btn" onclick="seedData(false)">Seed Dataset (if empty)</button>
+      <button class="btn secondary" onclick="seedData(true)">Force Reseed</button>
+      <div id="seed-status"></div>
+
+      <h2 style="margin-top:28px;">Current Data Summary</h2>
+      <div class="stat-grid" id="data-summary"></div>
+
+      <h2 style="margin-top:20px;">Sample Users</h2>
+      <div id="user-list" class="output"></div>
+      <h2 style="margin-top:20px;">Sample Items</h2>
+      <div id="item-list" class="output"></div>
+    </section>
+
+    <!-- TRAIN -->
+    <section class="panel" id="panel-train">
+      <h2>Train Models</h2>
+      <p style="color:var(--muted); font-size:13px;">Trains collaborative filtering (matrix factorization) and content-based (TF-IDF) models on current interaction data, evaluates on a held-out split, and logs everything to MLflow.</p>
+      <button class="btn" onclick="trainModels()">Train Models Now</button>
+      <div id="train-output" class="output" style="display:none;"></div>
+
+      <h2 style="margin-top:28px;">Training History</h2>
+      <div id="train-history"></div>
+    </section>
+
+    <!-- RECOMMEND -->
+    <section class="panel" id="panel-recommend">
+      <h2>Get Recommendations</h2>
+      <label>User (external ref, e.g. user_0001)</label>
+      <input id="rec-user" placeholder="user_0001" />
+      <div class="row">
+        <div>
+          <label>Strategy</label>
+          <select id="rec-strategy">
+            <option value="hybrid">Hybrid (recommended)</option>
+            <option value="collaborative">Collaborative Filtering only</option>
+            <option value="content">Content-Based only</option>
+          </select>
+        </div>
+        <div>
+          <label>Top K</label>
+          <input id="rec-topk" type="number" value="10" />
+        </div>
+      </div>
+      <button class="btn" onclick="getRecommendations()">Get Recommendations</button>
+      <div id="rec-output"></div>
+    </section>
+
+    <!-- INTERACT -->
+    <section class="panel" id="panel-interact">
+      <h2>Log an Interaction</h2>
+      <p style="color:var(--muted); font-size:13px;">Simulates a real-time user event (view, click, rating, purchase). This invalidates that user's cached recommendations immediately.</p>
+      <label>User (external ref)</label>
+      <input id="int-user" placeholder="user_0001" />
+      <label>Item (external ref)</label>
+      <input id="int-item" placeholder="item_0042" />
+      <div class="row">
+        <div>
+          <label>Interaction Type</label>
+          <select id="int-type">
+            <option value="view">view</option>
+            <option value="click">click</option>
+            <option value="rating">rating</option>
+            <option value="purchase">purchase</option>
+          </select>
+        </div>
+        <div>
+          <label>Rating (only if type = rating)</label>
+          <input id="int-rating" type="number" min="1" max="5" step="0.1" placeholder="4.5" />
+        </div>
+      </div>
+      <button class="btn" onclick="logInteraction()">Log Interaction</button>
+      <div id="int-output" class="output" style="display:none;"></div>
+    </section>
+
+    <!-- ABTEST -->
+    <section class="panel" id="panel-abtest">
+      <h2>A/B Test Results</h2>
+      <p style="color:var(--muted); font-size:13px;">Control group uses standard hybrid weights (60% collaborative / 40% content). Treatment group uses content-weighted hybrid (40% / 60%). Users are deterministically hash-assigned to a group.</p>
+      <button class="btn" onclick="loadABResults()">Refresh Results</button>
+      <div id="abtest-output"></div>
+    </section>
+
+    <!-- MONITOR -->
+    <section class="panel" id="panel-monitor">
+      <h2>Model Monitoring</h2>
+      <div class="stat-grid" id="system-status"></div>
+      <button class="btn" onclick="runDriftCheck()">Run Drift Check Now</button>
+      <div id="drift-output" class="output" style="display:none;"></div>
+
+      <h2 style="margin-top:28px;">Drift Check History</h2>
+      <div id="drift-history"></div>
+    </section>
+  </main>
+</div>
+
+<script>
+const API = "";
+
+document.querySelectorAll('nav button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('panel-' + btn.dataset.panel).classList.add('active');
+    if (btn.dataset.panel === 'data') loadDataSummary();
+    if (btn.dataset.panel === 'train') loadTrainHistory();
+    if (btn.dataset.panel === 'monitor') { loadSystemStatus(); loadDriftHistory(); }
+  });
+});
+
+async function postJSON(url, body) {
+  const res = await fetch(API + url, {
+    method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body || {})
+  });
+  if (!res.ok) { const t = await res.text(); throw new Error(t); }
+  return res.json();
+}
+async function getJSON(url) {
+  const res = await fetch(API + url);
+  if (!res.ok) { const t = await res.text(); throw new Error(t); }
+  return res.json();
+}
+function showOutput(id, text, isError=false) {
+  const el = document.getElementById(id);
+  el.style.display = 'block';
+  el.className = 'output' + (isError ? ' error' : '');
+  el.textContent = text;
+}
+
+// ---------- Data ----------
+async function seedData(force) {
+  const statusEl = document.getElementById('seed-status');
+  statusEl.innerHTML = '<p class="loading">Seeding...</p>';
+  try {
+    const r = await postJSON(`/api/data/seed?force=${force}`);
+    if (r.seeded) {
+      statusEl.innerHTML = `<p class="ok">✅ Seeded ${r.num_users} users, ${r.num_items} items, ${r.num_interactions} interactions</p>`;
+    } else {
+      statusEl.innerHTML = `<p>${r.reason}</p>`;
+    }
+    loadDataSummary();
+  } catch(e) { statusEl.innerHTML = `<p class="error">${e.message}</p>`; }
+}
+
+async function loadDataSummary() {
+  try {
+    const s = await getJSON('/api/data/summary');
+    document.getElementById('data-summary').innerHTML = `
+      <div class="stat-box"><div class="value">${s.num_users}</div><div class="label">Users</div></div>
+      <div class="stat-box"><div class="value">${s.num_items}</div><div class="label">Items</div></div>
+      <div class="stat-box"><div class="value">${s.num_interactions}</div><div class="label">Interactions</div></div>
+    `;
+    const users = await getJSON('/api/data/users?limit=10');
+    document.getElementById('user-list').textContent = users.map(u => `${u.external_ref} (${u.ab_group})`).join('\n') || 'No users yet.';
+    const items = await getJSON('/api/data/items?limit=10');
+    document.getElementById('item-list').textContent = items.map(i => `${i.external_ref}: ${i.title} [${i.category}] tags=${i.tags}`).join('\n') || 'No items yet.';
+  } catch(e) { console.error(e); }
+}
+
+// ---------- Train ----------
+async function trainModels() {
+  showOutput('train-output', 'Training collaborative filtering + content-based models...');
+  try {
+    const r = await postJSON('/api/train');
+    if (!r.trained) { showOutput('train-output', r.reason, true); return; }
+    showOutput('train-output',
+      `✅ Training complete\n\nUsers: ${r.n_users}  Items: ${r.n_items}\n` +
+      `RMSE: ${r.cf_rmse}\nPrecision@K: ${r.cf_precision_at_k}\nRecall@K: ${r.cf_recall_at_k}\n` +
+      `MLflow run: ${r.mlflow_run_id}`
+    );
+    loadTrainHistory();
+  } catch(e) { showOutput('train-output', e.message, true); }
+}
+
+async function loadTrainHistory() {
+  try {
+    const runs = await getJSON('/api/train/history');
+    document.getElementById('train-history').innerHTML = runs.map(r => `
+      <div class="card">
+        <h3>${r.model_type} &middot; ${new Date(r.trained_at).toLocaleString()}</h3>
+        <div class="meta">Users: ${r.num_users} · Items: ${r.num_items} · Interactions: ${r.num_interactions}</div>
+        <div class="meta">RMSE: ${r.rmse?.toFixed(4)} · Precision@K: ${r.precision_at_k?.toFixed(4)} · Recall@K: ${r.recall_at_k?.toFixed(4)}</div>
+      </div>
+    `).join('') || '<p class="meta">No training runs yet.</p>';
+  } catch(e) { console.error(e); }
+}
+
+// ---------- Recommend ----------
+async function getRecommendations() {
+  const user = document.getElementById('rec-user').value.trim();
+  const strategy = document.getElementById('rec-strategy').value;
+  const topk = document.getElementById('rec-topk').value;
+  if (!user) return;
+  const outEl = document.getElementById('rec-output');
+  outEl.innerHTML = '<p class="loading">Loading recommendations...</p>';
+  try {
+    const r = await getJSON(`/api/recommend/${user}?top_k=${topk}&strategy=${strategy}`);
+    if (r.error) { outEl.innerHTML = `<p class="error">${r.error}</p>`; return; }
+    outEl.innerHTML = `<p class="meta">A/B group: <b>${r.ab_group}</b> &middot; Strategy: ${r.strategy} ${r.from_cache ? '(from cache)' : ''}</p>` +
+      r.recommendations.map(item => `
+        <div class="card">
+          <h3>${item.title}</h3>
+          <div class="meta"><span class="badge">${item.category}</span> score: ${item.score} · tags: ${item.tags}</div>
+          <div class="explanation">${item.explanation}</div>
+        </div>
+      `).join('');
+  } catch(e) { outEl.innerHTML = `<p class="error">${e.message}</p>`; }
+}
+
+// ---------- Interact ----------
+async function logInteraction() {
+  const user_id = document.getElementById('int-user').value.trim();
+  const item_id = document.getElementById('int-item').value.trim();
+  const interaction_type = document.getElementById('int-type').value;
+  const ratingVal = document.getElementById('int-rating').value;
+  const rating = interaction_type === 'rating' && ratingVal ? parseFloat(ratingVal) : null;
+  if (!user_id || !item_id) return;
+  showOutput('int-output', 'Logging...');
+  try {
+    const r = await postJSON('/api/interactions', { user_id, item_id, interaction_type, rating });
+    showOutput('int-output', r.recorded ? '✅ Interaction recorded. Cache invalidated for this user.' : `❌ ${r.reason}`, !r.recorded);
+  } catch(e) { showOutput('int-output', e.message, true); }
+}
+
+// ---------- A/B Test ----------
+async function loadABResults() {
+  const outEl = document.getElementById('abtest-output');
+  outEl.innerHTML = '<p class="loading">Loading...</p>';
+  try {
+    const r = await getJSON('/api/abtest/results');
+    outEl.innerHTML = `
+      <div class="stat-grid">
+        <div class="stat-box"><div class="value">${(r.control.click_through_rate*100).toFixed(1)}%</div><div class="label">Control CTR (${r.control.total_served} served)</div></div>
+        <div class="stat-box"><div class="value">${(r.treatment.click_through_rate*100).toFixed(1)}%</div><div class="label">Treatment CTR (${r.treatment.total_served} served)</div></div>
+        <div class="stat-box"><div class="value">${r.treatment_lift_pct !== null ? r.treatment_lift_pct + '%' : 'N/A'}</div><div class="label">Treatment Lift</div></div>
+      </div>
+      <p class="meta">${r.note}</p>
+    `;
+  } catch(e) { outEl.innerHTML = `<p class="error">${e.message}</p>`; }
+}
+
+// ---------- Monitor ----------
+async function loadSystemStatus() {
+  try {
+    const s = await getJSON('/api/monitor/status');
+    document.getElementById('system-status').innerHTML = `
+      <div class="stat-box"><div class="value ${s.models_trained ? 'ok' : 'error'}">${s.models_trained ? '✅' : '❌'}</div><div class="label">Models Trained</div></div>
+      <div class="stat-box"><div class="value ${s.redis_available ? 'ok' : ''}">${s.redis_available ? '✅' : '⚠️'}</div><div class="label">Redis Cache</div></div>
+      <div class="stat-box"><div class="value ${s.kafka_available ? 'ok' : ''}">${s.kafka_available ? '✅' : '⚠️'}</div><div class="label">Kafka Streaming</div></div>
+    `;
+  } catch(e) { console.error(e); }
+}
+
+async function runDriftCheck() {
+  showOutput('drift-output', 'Checking for drift...');
+  try {
+    const r = await postJSON('/api/monitor/drift-check');
+    if (!r.checked) { showOutput('drift-output', r.reason, true); return; }
+    showOutput('drift-output',
+      `KS statistic: ${r.ks_statistic} (threshold: ${r.threshold})\np-value: ${r.p_value}\nSample size: ${r.sample_size}\n\n${r.recommendation}`,
+      r.is_drifted
+    );
+    loadDriftHistory();
+  } catch(e) { showOutput('drift-output', e.message, true); }
+}
+
+async function loadDriftHistory() {
+  try {
+    const checks = await getJSON('/api/monitor/drift-history');
+    document.getElementById('drift-history').innerHTML = checks.map(c => `
+      <div class="card">
+        <h3 class="${c.is_drifted ? 'error' : 'ok'}">${c.is_drifted ? '⚠️ Drift detected' : '✅ No drift'}</h3>
+        <div class="meta">KS: ${c.ks_statistic.toFixed(4)} · p-value: ${c.p_value.toFixed(4)} · sample: ${c.sample_size} · ${new Date(c.checked_at).toLocaleString()}</div>
+      </div>
+    `).join('') || '<p class="meta">No drift checks run yet.</p>';
+  } catch(e) { console.error(e); }
+}
+
+loadDataSummary();
+</script>
+</body>
+</html>

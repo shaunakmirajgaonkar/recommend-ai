@@ -1,0 +1,27 @@
+# --- Core API ---
+fastapi==0.115.4
+uvicorn[standard]==0.32.0
+pydantic==2.9.2
+pydantic-settings==2.6.1
+
+# --- Database ---
+sqlalchemy==2.0.36
+psycopg2-binary==2.9.10
+
+# --- ML / Recommendation ---
+scikit-learn==1.5.2
+scipy==1.14.1
+numpy==1.26.4
+pandas==2.2.3
+
+# --- Experiment tracking ---
+mlflow==2.17.2
+
+# --- Caching / real-time ---
+redis==5.2.0
+
+# --- Streaming (optional, guarded at runtime if broker unavailable) ---
+kafka-python==2.0.2
+
+# --- Utilities ---
+python-dotenv==1.0.1
